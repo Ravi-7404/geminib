@@ -166,7 +166,7 @@ function publicState(r) {
     serverTime: clock(),
     events: events.slice(-60),
     total: queue.length,
-    upcoming: queue.slice(r.cursor, r.cursor + 15),
+    upcoming: queue.slice(r.cursor, r.cursor + CONFIG.auction.strategyBatchSize),
     setName: pool?.name || 'Transition',
     currentPool: pool,
     matches: matches.map(({ innings, ...m }) => ({
@@ -249,7 +249,7 @@ app.get('/logos/:filename', (req, res) => {
   if (!/^(csk|mi|rcb|kkr|gt|srh|rr|dc|pbks|lsg)\.(png|webp|svg)$/.test(f)) return res.sendStatus(404);
   const path = resolve(logoDir, f);
   if (!existsSync(path)) return res.sendStatus(404);
-  res.set({ 'Cache-Control': 'public, max-age=86400', 'X-Content-Type-Options': 'nosniff', 'Cross-Origin-Resource-Policy': 'cross-origin', 'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'; sandbox" });
+  res.set({ 'Cache-Control': 'public, max-age=86400', 'X-Content-Type-Options': 'nosniff', 'Cross-Origin-Resource-Policy': 'cross-origin', 'Content-Security-Policy': "default-src 'none'; img-src data:; style-src 'unsafe-inline'; sandbox" });
   res.sendFile(path);
 });
 
@@ -508,7 +508,7 @@ wss.on('connection', (ws, code) => {
         const hasBots = keys.some(x => !r.teams[x].owner);
         const wantGemini = d.useLocal !== true && Boolean(process.env.GEMINI_STRATEGY_API_KEY || process.env.GEMINI_API_KEY);
         r.geminiRequired = hasBots && wantGemini;
-        r.ai_mode = r.geminiRequired ? 'Gemini 15-Lot Strategist + Adaptive V11' : 'Local Adaptive V11 Engine';
+        r.ai_mode = r.geminiRequired ? `Gemini ${CONFIG.auction.strategyBatchSize}-Lot Strategist + Adaptive V11` : 'Local Adaptive V11 Engine';
         start(r, now);
       } else if (a === 'retry_strategy' && host && r.phase === 'auction' && r.geminiRequired) {
         retryStrategy(r);
