@@ -17,7 +17,7 @@ import { fileURLToPath } from 'node:url';
 
 import {
   P, PLAYERS, keys, counts, valid, strength, newRoom, clock, event, start, tick,
-  maxBid, nextBid, aggressiveBid, tripleBid, bid, sell, finish, xiValid, optimize,
+  maxBid, nextBid, aggressiveBid, tripleBid, bid, sell, resolveSkippedLot, finish, xiValid, optimize,
   bidWindow, setBidWindow, currentPool
 } from './engine.mjs';
 
@@ -48,7 +48,7 @@ const teamCatalog = JSON.parse(readFileSync(new URL('./teams.json', import.meta.
 function teamMetadata() {
   return Object.fromEntries(keys.map(k => {
     const t = teamCatalog[k];
-    const file = ['png', 'webp', 'svg'].map(ext => k.toLowerCase() + '.' + ext).find(f => existsSync(resolve(logoDir, f)));
+    const file = ['svg', 'png', 'webp'].map(ext => k.toLowerCase() + '.' + ext).find(f => existsSync(resolve(logoDir, f)));
     return [k, { ...t, logo: file ? '/logos/' + file : null, logoAvailable: !!file }];
   }));
 }
@@ -249,7 +249,7 @@ app.get('/logos/:filename', (req, res) => {
   if (!/^(csk|mi|rcb|kkr|gt|srh|rr|dc|pbks|lsg)\.(png|webp|svg)$/.test(f)) return res.sendStatus(404);
   const path = resolve(logoDir, f);
   if (!existsSync(path)) return res.sendStatus(404);
-  res.set({ 'Cache-Control': 'public, max-age=3600', 'X-Content-Type-Options': 'nosniff', 'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'; sandbox" });
+  res.set({ 'Cache-Control': 'public, max-age=86400', 'X-Content-Type-Options': 'nosniff', 'Cross-Origin-Resource-Policy': 'cross-origin', 'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'; sandbox" });
   res.sendFile(path);
 });
 
@@ -524,7 +524,7 @@ wss.on('connection', (ws, code) => {
         else r.skipVotes.push(k);
         event(r, 'skip', k + ' updated skip vote');
         const humans = keys.filter(x => con.get(x)?.readyState === WebSocket.OPEN);
-        if (humans.length && humans.every(x => r.skipVotes.includes(x))) sell(r, now);
+        if (humans.length && humans.every(x => r.skipVotes.includes(x))) resolveSkippedLot(r, now);
       } else if (a === 'bid') {
         if (d.lot !== undefined && d.lot !== r.lot) throw Error('Stale lot');
         if (!Number.isInteger(d.amount) || !Number.isInteger(d.player) || !Number.isInteger(d.version)) throw Error('Invalid bid');
@@ -593,7 +593,7 @@ wss.on('connection', (ws, code) => {
       voiceDisconnect({ r, con, send, k });
       const connected = keys.filter(x => con.get(x)?.readyState === WebSocket.OPEN);
       if (r.phase === 'auction' && r.current && !r.paused && connected.length && connected.every(x => r.skipVotes?.includes(x))) {
-        sell(r, clock());
+        resolveSkippedLot(r, clock());
         changed(r);
       } else {
         broadcast(r);
