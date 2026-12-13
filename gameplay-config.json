@@ -2,8 +2,8 @@
   "version": "11.0.0",
   "auction": {
     "startingPurseLakhs": 12500,
-    "strategyBatchSize": 15,
-    "prefetchAfterCompletedLots": 10,
+    "strategyBatchSize": 30,
+    "prefetchAfterCompletedLots": 25,
     "minimumSquadSize": 18,
     "maximumSquadSize": 24,
     "preferredSquadSizeMin": 20,
@@ -36,13 +36,13 @@
     "scarcityWeight": 0.05,
     "personalityWeight": 0.05,
     "seasonWeights": {
-      "2026": 0.4,
-      "2025": 0.3,
+      "2023": 0.1,
       "2024": 0.2,
-      "2023": 0.1
+      "2025": 0.3,
+      "2026": 0.4
     },
     "statusMultipliers": {
-      "sold": 1.0,
+      "sold": 1,
       "rtm": 0.95,
       "retained": 0.65,
       "traded": 0.6
