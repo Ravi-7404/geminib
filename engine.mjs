@@ -374,7 +374,7 @@ export function event(r, kind, text, extra = {}) {
 
 export function start(r, now = clock()) {
   r.phase = 'auction';
-  event(r, 'start', r.geminiRequired ? 'Preparing initial 15-player Gemini AI strategy' : 'The IPL Arena V11 mega auction is live');
+  event(r, 'start', r.geminiRequired ? `Preparing initial ${CONFIG.auction.strategyBatchSize}-player Gemini AI strategy` : 'The IPL Arena V11 mega auction is live');
   advance(r, now);
 }
 
