@@ -9,8 +9,8 @@ const rawResponses = new WeakMap();
 
 const rawResponse = d => (d && typeof d === 'object' && rawResponses.has(d)) ? rawResponses.get(d) : JSON.stringify(d, null, 2);
 
-const resolveKey = kind => process.env[`GEMINI_${kind}_API_KEY`] || process.env.GEMINI_API_KEY || '';
-const resolveModelEnv = kind => process.env[`GEMINI_${kind}_MODEL`] || process.env.GEMINI_MODEL || '';
+const resolveKey = kind => (process.env[`GEMINI_${kind}_API_KEY`] || process.env.GEMINI_API_KEY || '').trim();
+const resolveModelEnv = kind => (process.env[`GEMINI_${kind}_MODEL`] || process.env.GEMINI_MODEL || '').trim();
 
 export const bots = r => keys.filter(k => !r.teams[k].owner);
 
@@ -48,6 +48,14 @@ export async function call(kind, prompt) {
   }
 
   model = model.replace(/^models\//, '');
+  const generationConfig = {
+    responseMimeType: 'application/json',
+    maxOutputTokens: kind === 'STRATEGY' ? 16384 : 8192
+  };
+  if (!/^gemini-4/i.test(model)) {
+    generationConfig.temperature = kind === 'STRATEGY' ? 0.45 : 0.4;
+  }
+
   const res = await fetch(
     `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`,
     {
@@ -56,18 +64,18 @@ export async function call(kind, prompt) {
       signal: AbortSignal.timeout(Number(process.env.AI_REQUEST_TIMEOUT_MS) || 45000),
       body: JSON.stringify({
         contents: [{ parts: [{ text: prompt }] }],
-        generationConfig: {
-          responseMimeType: 'application/json',
-          temperature: kind === 'STRATEGY' ? 0.35 : 0.4,
-          maxOutputTokens: kind === 'STRATEGY' ? 16384 : 8192
-        }
+        generationConfig
       })
     }
   );
 
   if (!res.ok) {
     if ([400, 404].includes(res.status)) models.delete(kind);
-    throw Error('Gemini HTTP ' + res.status);
+    const errText = await res.text().catch(() => '');
+    let detail = errText;
+    try { detail = JSON.parse(errText)?.error?.message || errText; } catch {}
+    console.error(`Gemini HTTP ${res.status} (${model}):`, detail);
+    throw Error(`Gemini HTTP ${res.status} (${model}): ${String(detail).slice(0, 180)}`);
   }
 
   const d = await res.json();
@@ -156,11 +164,15 @@ export function snapshot(r, first = r.current ? (r.activeStrategy?.lastLot ?? r.
     if (ind < 12) missing.push(`IND(${12 - ind})`);
     if (ov < 6) missing.push(`OV(${6 - ov})`);
 
+    const marqueeSpent = t.squad.filter(id => P[id].rating >= 94).reduce((acc, id) => acc + (r.sold[id]?.price || 0), 0);
+    const minSlotsLeft = Math.max(0, CONFIG.auction.minimumSquadSize - t.squad.length);
     return [k, {
       human: !!t.owner,
       philosophy: PERSONALITIES[k]?.label,
       purse: t.purse,
       spent: CONFIG.auction.startingPurseLakhs - t.purse,
+      marqueeSpent,
+      minSlotsLeft,
       counts: { total: t.squad.length, ind, ov, wk, bowl, indBowl },
       missing,
       squad: t.squad.map(id => [id, P[id].role, P[id].rating, +P[id].overseas, r.sold[id]?.price ?? 0])
@@ -195,11 +207,18 @@ export function snapshot(r, first = r.current ? (r.activeStrategy?.lastLot ?? r.
 export const strategyPrompt = s => `You are the multi-franchise AI Auction Strategist for IPL Arena V11.
 All currency values are integer lakhs (100 = ₹1 Cr, starting purse = 12500 = ₹125 Cr). Fictional in-game currency only.
 
-RULES:
-- Manage EVERY AI franchise (human === false) independently using its stated philosophy. Never collude or predetermine winners.
-- Weight Current Player Rating (30%), Confidence-Adjusted Historical Auction Valuation (30%), Franchise Requirements & Marginal XI Gain (20%), Recent Cricket Stats (10%), Scarcity (5%), Franchise Philosophy (5%).
-- When histConf is low or histWeighted is null, rely primarily on fairRef, rating, and team needs.
-- Squad rules: 18-24 players (prefer 20-22), 12-18 Indian, 6-8 Overseas, >=1 WK, >=5 Bowling options, >=2 Indian bowling options.
+CRITICAL STRATEGY DISCIPLINE (FIX HERD BIDDING & REUNION BIAS):
+1. ZERO REAL-WORLD TEAM LOYALTY: Completely ignore which real-life IPL franchise a player played for in real life (do NOT give MI extra interest in Bumrah/Hardik/SKY, GT extra interest in Gill/Rashid/Sudharsan, KKR extra interest in Narine/Varun, RR extra interest in Jaiswal, or DC extra interest in Axar). Every franchise is drafting a fresh squad purely from its CURRENT virtual squad, remaining purse, and stated philosophy.
+2. BE SELECTIVE — NO HERD BIDDING: Do NOT make every team bid ₹18-28 Cr on every marquee player! For EACH AI franchise across this ${s.upcoming.length}-player batch:
+   - Pick only 2 to 4 TRUE PRIMARY TARGETS (priority 4-5, aggressive bids near or above fairRef).
+   - Pick 4 to 6 OPPORTUNISTIC / VALUE TARGETS (priority 2-3, max bid strictly below fairRef, e.g. 55%-80% of fairRef).
+   - Explicitly PASS (ideal=0, max=0, interest=0..25, priority=0, aggressiveness=0) on at least 4 to 6 players whose role is redundant, whose overseas slot clashes, or who don't fit the team's current budget!
+3. PURSE & MARQUEE PACING: Check each team's remaining purse, marqueeSpent, and minSlotsLeft.
+   - A team that has already spent >= ₹45 Cr on marquee players or has < ₹70 Cr left with 13+ slots remaining MUST drastically lower its batchBudget (e.g. 1200-2200) and pass on expensive ₹18-28 Cr stars in favor of high-value ₹3-10 Cr core players.
+   - A team with ₹100-125 Cr remaining and 0-1 players should bid aggressively on 3-4 marquee anchors that fill DIFFERENT roles (not 4 batters!).
+   - Keep batchBudget realistic and ENFORCEABLE — the backend deducts purchases from batchBudget during the batch.
+4. VALUATION FACTORS: Combine Current Rating (30%), Confidence-Adjusted Historical Auction Value (30%), Virtual Squad Gap & Marginal XI Gain (20%), Recent Cricket Stats (10%), Role Scarcity (5%), Franchise Philosophy (5%).
+5. SQUAD CONSTRAINTS: 18-24 players (aim 20-22), 12-18 Indian, 6-8 Overseas, >=1 WK, >=5 Bowling options, >=2 Indian bowling options.
 
 RETURN STRICT JSON ONLY:
 {
@@ -209,7 +228,7 @@ RETURN STRICT JSON ONLY:
   "lastLot": ${s.lastLot},
   "teams": {
     "FRANCHISE_CODE": {
-      "batchBudget": 3500,
+      "batchBudget": 3200,
       "bids": [
         [lotNumber, playerId, idealPurchasePrice, maximumStrategicBid, interestScore0to100, priority0to5, aggressiveness0to2]
       ]
@@ -217,11 +236,11 @@ RETURN STRICT JSON ONLY:
   }
 }
 
-REQUIREMENTS:
-- Include EVERY AI franchise with exactly ${s.upcoming.length} entries in "bids" covering every upcoming lot.
+SCHEMA VALIDATION RULES:
+- Include EVERY AI franchise (human === false) with exactly ${s.upcoming.length} entries in "bids" matching every upcoming lot.
 - Integer lakhs only; 0 <= idealPurchasePrice <= maximumStrategicBid <= 2800.
 - interestScore0to100 in 0..100, priority0to5 in 0..5, aggressiveness0to2 in 0..2 (0=1x, 1=2x, 2=3x).
-- Return ideal=0, max=0, priority=0 if uninterested.
+- Use [lot, playerId, 0, 0, 10, 0, 0] for explicit passes.
 
 SNAPSHOT:
 ${JSON.stringify(s)}`;
