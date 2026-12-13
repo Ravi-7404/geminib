@@ -1,0 +1,88 @@
+{
+  "version": "11.0.0",
+  "auction": {
+    "startingPurseLakhs": 12500,
+    "strategyBatchSize": 15,
+    "prefetchAfterCompletedLots": 10,
+    "minimumSquadSize": 18,
+    "maximumSquadSize": 24,
+    "preferredSquadSizeMin": 20,
+    "preferredSquadSizeMax": 22,
+    "minimumIndianPlayers": 12,
+    "maximumIndianPlayers": 18,
+    "minimumOverseasPlayers": 6,
+    "maximumOverseasPlayers": 8,
+    "minimumWicketkeepers": 1,
+    "minimumBowlingOptions": 5,
+    "minimumIndianBowlingOptions": 2,
+    "bidMultipliers": [
+      1,
+      2,
+      3
+    ],
+    "individualPurchaseLimitLakhs": 2800,
+    "expenditureTargets": {
+      "marquee": 4000,
+      "startingXI": 4500,
+      "backups": 2500,
+      "depth": 1500
+    }
+  },
+  "valuation": {
+    "ratingWeight": 0.3,
+    "historicalWeight": 0.3,
+    "requirementsWeight": 0.2,
+    "recentPerformanceWeight": 0.1,
+    "scarcityWeight": 0.05,
+    "personalityWeight": 0.05,
+    "seasonWeights": {
+      "2026": 0.4,
+      "2025": 0.3,
+      "2024": 0.2,
+      "2023": 0.1
+    },
+    "statusMultipliers": {
+      "sold": 1.0,
+      "rtm": 0.95,
+      "retained": 0.65,
+      "traded": 0.6
+    }
+  },
+  "rotation": {
+    "leagueMatches": 14,
+    "corePlayerCount": 5,
+    "corePlayerTarget": 14,
+    "secondaryPlayerCount": 5,
+    "secondaryPlayerTarget": 12,
+    "equalBackupRotation": true
+  },
+  "simulation": {
+    "maximumOvers": 20,
+    "maximumBowlerOvers": 4,
+    "maximumPlayingXIOverseas": 4,
+    "minimumPhaseHistoricalBalls": 12,
+    "battingInfluenceMinimum": 1,
+    "battingInfluenceMaximum": 6,
+    "balancedModeEnabled": false,
+    "fallbackBattingRunsPerBall": 1,
+    "fallbackBattingDismissalProbability": 0.06666666666666667,
+    "fallbackBowlingRunsPerBall": 2,
+    "fallbackBowlingWicketProbability": 0.02,
+    "historicalSmoothingEnabled": false,
+    "matchSituationEnabled": false,
+    "batterSettlingEnabled": false,
+    "pitchConditionsEnabled": false,
+    "adaptiveBowlingEnabled": false
+  },
+  "playoffs": {
+    "useStrongestLegalXI": true,
+    "ratingWeight": 0.6,
+    "bowlingWeight": 0.25,
+    "battingBalanceWeight": 0.1,
+    "leagueFormWeight": 0.05
+  },
+  "awards": {
+    "minBattingBallsForSR": 60,
+    "minBowlingOversForEconomy": 12
+  }
+}

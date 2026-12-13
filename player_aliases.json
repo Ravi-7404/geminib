@@ -1,0 +1,72 @@
+{
+  "description": "Verified player identity aliases reconciling catalog names with 2023-2026 IPL auction price dataset player_ids.",
+  "auctionAliases": {
+    "Vaibhav Sooryavanshi": [
+      "vaibhav-suryavanshi"
+    ],
+    "Harnoor Pannu": [
+      "harnoor-singh"
+    ],
+    "Andre Siddarth": [
+      "andre-siddarth-c"
+    ],
+    "Phil Salt": [
+      "philip-salt"
+    ],
+    "KS Bharat": [
+      "srikar-bharat"
+    ],
+    "Kunal Rathore": [
+      "kunal-singh-rathore"
+    ],
+    "Varun Chakravarthy": [
+      "varun-chakaravarthy"
+    ],
+    "Rasikh Salam": [
+      "rasikh-dar-salam"
+    ],
+    "Sai Kishore": [
+      "ravisrinivasan-sai-kishore"
+    ],
+    "Digvesh Rathi": [
+      "digvesh-singh-rathi",
+      "digvesh-singh"
+    ],
+    "Will O'Rourke": [
+      "william-orourke"
+    ],
+    "Onkar Tarmale": [
+      "onkar-tukaram-tarmale"
+    ],
+    "Auqib Nabi": [
+      "auqib-nabi-dar"
+    ],
+    "Raj Angad Bawa": [
+      "raj-bawa"
+    ],
+    "Mayank Agarwal": [
+      "mayank-agarwal",
+      "mayank-agarawal"
+    ],
+    "Donovan Ferreira": [
+      "donovan-ferreira",
+      "donavon-ferreira"
+    ],
+    "Abhinav Manohar": [
+      "abhinav-manohar",
+      "abhinav-manohar-sadarangani"
+    ],
+    "Arshad Khan": [
+      "arshad-khan",
+      "mohd-arshad-khan"
+    ],
+    "Steve Smith": [
+      "steve-smith",
+      "steven-smith"
+    ],
+    "Nitish Kumar Reddy": [
+      "nitish-kumar-reddy",
+      "nitish-reddy"
+    ]
+  }
+}
