@@ -50,7 +50,7 @@ export async function call(kind, prompt) {
   model = model.replace(/^models\//, '');
   const generationConfig = {
     responseMimeType: 'application/json',
-    maxOutputTokens: kind === 'STRATEGY' ? 16384 : 8192
+    maxOutputTokens: kind === 'STRATEGY' ? 32768 : 8192
   };
   if (!/^gemini-4/i.test(model)) {
     generationConfig.temperature = kind === 'STRATEGY' ? 0.45 : 0.4;
@@ -61,7 +61,7 @@ export async function call(kind, prompt) {
     {
       method: 'POST',
       headers,
-      signal: AbortSignal.timeout(Number(process.env.AI_REQUEST_TIMEOUT_MS) || 45000),
+      signal: AbortSignal.timeout(Number(process.env.AI_REQUEST_TIMEOUT_MS) || 60000),
       body: JSON.stringify({
         contents: [{ parts: [{ text: prompt }] }],
         generationConfig
@@ -119,7 +119,7 @@ export function generateLocalBatchStrategy(r, s) {
 }
 
 export function snapshot(r, first = r.current ? (r.activeStrategy?.lastLot ?? r.lot) + 1 : (r.lot || 0) + 1) {
-  const batchSize = CONFIG.auction.strategyBatchSize; // 15
+  const batchSize = CONFIG.auction.strategyBatchSize; // 30
   const next = (r.lot || 0) + 1;
   const offset = first - next;
   const slice = r.queue.slice(r.cursor + offset, r.cursor + offset + batchSize);
@@ -204,15 +204,20 @@ export function snapshot(r, first = r.current ? (r.activeStrategy?.lastLot ?? r.
   };
 }
 
-export const strategyPrompt = s => `You are the multi-franchise AI Auction Strategist for IPL Arena V11.
+export const strategyPrompt = s => {
+  const n = s.upcoming.length;
+  const pMin = Math.max(1, Math.round(n * 0.15)), pMax = Math.max(2, Math.round(n * 0.25));
+  const vMin = Math.max(2, Math.round(n * 0.30)), vMax = Math.max(3, Math.round(n * 0.40));
+  const passMin = Math.max(1, Math.round(n * 0.35));
+  return `You are the multi-franchise AI Auction Strategist for IPL Arena V11.
 All currency values are integer lakhs (100 = ₹1 Cr, starting purse = 12500 = ₹125 Cr). Fictional in-game currency only.
 
 CRITICAL STRATEGY DISCIPLINE (FIX HERD BIDDING & REUNION BIAS):
 1. ZERO REAL-WORLD TEAM LOYALTY: Completely ignore which real-life IPL franchise a player played for in real life (do NOT give MI extra interest in Bumrah/Hardik/SKY, GT extra interest in Gill/Rashid/Sudharsan, KKR extra interest in Narine/Varun, RR extra interest in Jaiswal, or DC extra interest in Axar). Every franchise is drafting a fresh squad purely from its CURRENT virtual squad, remaining purse, and stated philosophy.
 2. BE SELECTIVE — NO HERD BIDDING: Do NOT make every team bid ₹18-28 Cr on every marquee player! For EACH AI franchise across this ${s.upcoming.length}-player batch:
-   - Pick only 2 to 4 TRUE PRIMARY TARGETS (priority 4-5, aggressive bids near or above fairRef).
-   - Pick 4 to 6 OPPORTUNISTIC / VALUE TARGETS (priority 2-3, max bid strictly below fairRef, e.g. 55%-80% of fairRef).
-   - Explicitly PASS (ideal=0, max=0, interest=0..25, priority=0, aggressiveness=0) on at least 4 to 6 players whose role is redundant, whose overseas slot clashes, or who don't fit the team's current budget!
+   - Pick only ${pMin} to ${pMax} TRUE PRIMARY TARGETS (priority 4-5, aggressive bids near or above fairRef).
+   - Pick ${vMin} to ${vMax} OPPORTUNISTIC / VALUE TARGETS (priority 2-3, max bid strictly below fairRef, e.g. 55%-80% of fairRef).
+   - Explicitly PASS (ideal=0, max=0, interest=0..25, priority=0, aggressiveness=0) on at least ${passMin} players whose role is redundant, whose overseas slot clashes, or who don't fit the team's current budget!
 3. PURSE & MARQUEE PACING: Check each team's remaining purse, marqueeSpent, and minSlotsLeft.
    - A team that has already spent >= ₹45 Cr on marquee players or has < ₹70 Cr left with 13+ slots remaining MUST drastically lower its batchBudget (e.g. 1200-2200) and pass on expensive ₹18-28 Cr stars in favor of high-value ₹3-10 Cr core players.
    - A team with ₹100-125 Cr remaining and 0-1 players should bid aggressively on 3-4 marquee anchors that fill DIFFERENT roles (not 4 batters!).
@@ -228,7 +233,7 @@ RETURN STRICT JSON ONLY:
   "lastLot": ${s.lastLot},
   "teams": {
     "FRANCHISE_CODE": {
-      "batchBudget": 3200,
+      "batchBudget": 4500,
       "bids": [
         [lotNumber, playerId, idealPurchasePrice, maximumStrategicBid, interestScore0to100, priority0to5, aggressiveness0to2]
       ]
@@ -244,6 +249,7 @@ SCHEMA VALIDATION RULES:
 
 SNAPSHOT:
 ${JSON.stringify(s)}`;
+};
 
 export function validatePlan(r, s, d) {
   if (
@@ -302,18 +308,23 @@ export function schedule(r, save, request = call, notify = () => {}) {
   if (r.phase !== 'auction' || r.paused || !bots(r).length || pending.has(r)) return;
   if (!r.geminiRequired) return;
 
-  const prefetchAfter = CONFIG.auction.prefetchAfterCompletedLots; // 10
+  const prefetchAfter = CONFIG.auction.prefetchAfterCompletedLots; // 25
   let first;
 
   if (r.current) {
     const active = r.activeStrategy;
     if (!active) return;
-    // Lot 11 means 10 lots (1..10) completed in batch 1..15 -> trigger prefetch for 16..30
+    // After 25 lots completed in a 30-lot batch (lot 26 in 1..30, lot 56 in 31..60) -> prefetch next 30
     const completedInBatch = r.lot - active.firstLot;
     if (completedInBatch < prefetchAfter) return;
     first = active.lastLot + 1;
   } else if (r.strategyWaiting) {
     first = (r.lot || 0) + 1;
+  } else if (r.activeStrategy) {
+    // Also trigger immediately during the 0.8s gap right as lot 25 / 55 / 85 finishes
+    const completedInBatch = (r.lot || 0) - r.activeStrategy.firstLot + 1;
+    if (completedInBatch < prefetchAfter) return;
+    first = r.activeStrategy.lastLot + 1;
   } else {
     return;
   }
@@ -350,7 +361,7 @@ export function schedule(r, save, request = call, notify = () => {}) {
       }
       r.strategyLifecycle = 'RECEIVED';
       const plan = validatePlan(r, s, d);
-      if (!plan) throw Error('Invalid or incomplete Gemini 15-player strategy JSON');
+      if (!plan) throw Error(`Invalid or incomplete Gemini ${CONFIG.auction.strategyBatchSize}-player strategy JSON`);
       r.strategyLifecycle = 'VALIDATED';
       r.stagedStrategy = plan;
       r.strategyLifecycle = 'STAGED';
