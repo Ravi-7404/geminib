@@ -542,22 +542,103 @@ export function strategyCap(r, k, p) {
   const localInfo = franchiseValuation(r, k, p, P, PLAYERS, counts, rng);
   const legalMax = maxBid(r, k, p.id);
   const currentAsk = nextBid(r);
+  const t = r.teams[k];
+
+  // Marquee expenditure pacing (soft brake after marquee bucket target ₹40-50 Cr)
+  const marqueeSpent = t.squad
+    .filter(id => P[id].rating >= 94)
+    .reduce((sum, id) => sum + (r.sold[id]?.price || 0), 0);
+  const marqueeHeadroom = p.rating >= 94 && r.round === 0
+    ? Math.max(p.base, 5400 - marqueeSpent)
+    : Infinity;
 
   if (item?.id === p.id) {
-    if (item.max === 0 && localInfo.needMult < 0.75) return 0;
-    const ownNow = r.teams[k].squad.filter(id => P[id].role === p.role).length;
-    const added = Math.max(0, ownNow - (plan.teams[k].roles[p.role] || 0));
-    const decay = Math.pow(0.84, added);
+    // Respect explicit Gemini pass unless it's a deep bargain for an urgent gap
+    if (item.max === 0) {
+      if (localInfo.needMult >= 1.15 && currentAsk <= localInfo.fairValue * 0.50) {
+        return Math.min(Math.round(localInfo.fairValue * 0.65), legalMax, CONFIG.auction.individualPurchaseLimitLakhs);
+      }
+      return 0;
+    }
+
+    // Track actual batch spend since snapshot to enforce batchBudget discipline
+    const planTeam = plan.teams[k];
+    const batchSpent = Object.entries(r.sold)
+      .filter(([id, rec]) => rec.team === k && !(plan.soldIds || []).includes(id))
+      .reduce((sum, [, rec]) => sum + rec.price, 0);
+    // Allow up to 15% soft flex on batchBudget ONLY for priority-5 essential targets
+    const flexFactor = item.priority >= 5 ? 1.15 : 1.0;
+    const remainingBatchBudget = Math.max(0, Math.floor((planTeam.batchBudget || 0) * flexFactor) - batchSpent);
+
+    // Stronger role-saturation decay when team already signed players of this role during the batch
+    const ownNow = t.squad.filter(id => P[id].role === p.role).length;
+    const added = Math.max(0, ownNow - (planTeam.roles[p.role] || 0));
+    const decay = Math.pow(0.76, added);
     const baseMax = item.max * decay;
-    const reconciled = Math.round(0.65 * baseMax + 0.35 * localInfo.maxBid);
-    const bounded = Math.max(Math.round(baseMax * 0.55), Math.min(Math.round(baseMax * 1.35), reconciled));
+
+    // Blend Gemini strategy with live local squad-aware valuation (55/45 so live purse/gaps matter)
+    const reconciled = Math.round(0.55 * baseMax + 0.45 * localInfo.maxBid);
+    const bounded = Math.max(Math.round(baseMax * 0.50), Math.min(Math.round(baseMax * 1.25), reconciled));
     const boosted = bargainBoostCap(r, k, p, currentAsk, bounded, localInfo);
-    return Math.max(0, Math.min(boosted, legalMax, CONFIG.auction.individualPurchaseLimitLakhs));
+
+    // Enforce batchBudget (still allowing deep bargain steals at <= 45% fair value)
+    const budgetCap = currentAsk <= localInfo.fairValue * 0.45 && localInfo.needMult >= 0.85
+      ? Math.max(remainingBatchBudget, Math.round(localInfo.fairValue * 0.55))
+      : remainingBatchBudget;
+
+    return Math.max(0, Math.min(boosted, budgetCap, marqueeHeadroom, legalMax, CONFIG.auction.individualPurchaseLimitLakhs));
   }
 
   if (r.geminiRequired) return 0;
   const boosted = bargainBoostCap(r, k, p, currentAsk, localInfo.maxBid, localInfo);
-  return Math.max(0, Math.min(boosted, legalMax, CONFIG.auction.individualPurchaseLimitLakhs));
+  return Math.max(0, Math.min(boosted, marqueeHeadroom, legalMax, CONFIG.auction.individualPurchaseLimitLakhs));
+}
+
+// Resolve AI-vs-AI bidding war cleanly when all connected humans skip a lot
+export function resolveSkippedLot(r, now = clock()) {
+  if (r.phase !== 'auction' || !r.current) return;
+  const p = P[r.current];
+  for (let guard = 0; guard < 180 && r.current; guard++) {
+    const amount = nextBid(r);
+    const random = rng(`${r.seed}:skip:${r.version}:${guard}`);
+    const choices = keys
+      .filter(k => !r.teams[k].owner && k !== r.highest && r.teams[k].purse >= amount)
+      .map(k => ({
+        k,
+        v: strategyCap(r, k, p),
+        jitter: 0.90 + 0.20 * random(),
+        item: strategyItem(r, k, p)
+      }))
+      .filter(c => c.v >= amount)
+      .sort((a, b) =>
+        b.v * b.jitter * (0.8 + 0.08 * (b.item?.priority ?? 3)) -
+        a.v * a.jitter * (0.8 + 0.08 * (a.item?.priority ?? 3))
+      );
+
+    let placed = false;
+    for (const { k, v, item } of choices) {
+      try {
+        const legal = Math.min(v, maxBid(r, k, p.id));
+        let chosenAmount = amount;
+        if (r.highest) {
+          const aggr = item?.aggressiveness ?? 0;
+          const tri = tripleBid(r), dbl = aggressiveBid(r);
+          if (aggr === 2 && tri <= legal && random() < 0.45) chosenAmount = tri;
+          else if (aggr >= 1 && dbl <= legal && random() < 0.50) chosenAmount = dbl;
+          else if (dbl <= legal && (legal - dbl) >= 200 && random() < 0.25) chosenAmount = dbl;
+        }
+        // Keep deadline valid during synchronous fast-forward
+        r.deadline = now + bidWindow(r);
+        bid(r, k, chosenAmount, now);
+        placed = true;
+        break;
+      } catch {
+        // Try next eligible AI franchise
+      }
+    }
+    if (!placed) break;
+  }
+  sell(r, now);
 }
 
 export function tick(r, now = clock()) {
